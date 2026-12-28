@@ -70,6 +70,18 @@ Example:
 http://192.168.0.100:8090/playlist.m3u
 ```
 
+A second playlist is available for players that honour `#EXTVLCOPT`
+(such as IPTVnator and VLC), useful when watching remotely so Rai
+segments are downloaded directly from the Rai CDN instead of through
+the proxy connection:
+
+```text
+http://YOUR_SERVER_IP:8090/playlist-direct.m3u
+```
+
+Keep using the normal playlist on players that ignore `#EXTVLCOPT`
+(such as SS IPTV on TVs), otherwise Rai channels will fail with 403.
+
 ## Health Check
 
 Verify the service status:

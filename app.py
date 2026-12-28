@@ -244,11 +244,28 @@ def proxied_url(request, url, source=None):
     return f"{public_base(request)}/fetch/{encode_url(url)}{ext}{suffix}"
 
 
-def rewrite_manifest(request, manifest, source_url, source=None):
+def rewrite_manifest(request, manifest, source_url, source=None, direct=False):
+    """
+    Riscrive gli URL di un manifest HLS.
+
+    Modalità normale: ogni URL diventa /fetch/... sul proxy, quindi
+    anche i segmenti video passano dal proxy (e dalla sua linea).
+
+    Modalità direct: gli URL relativi diventano assoluti verso
+    l'origine e il player scarica varianti e segmenti direttamente
+    dal CDN, saltando il proxy. Usata per i canali Rai nella
+    playlist-direct: Akamai accetta richieste da qualsiasi IP, ma
+    solo con User-Agent rainet (impostato via #EXTVLCOPT in
+    playlist, verificato il 2026-12-28).
+    """
+    def map_url(url):
+        absolute = urljoin(source_url, url)
+        if direct:
+            return absolute
+        return proxied_url(request, absolute, source)
+
     def rewrite_attribute(match):
-        return (
-            f'URI="{proxied_url(request, urljoin(source_url, match.group(1)), source)}"'
-        )
+        return f'URI="{map_url(match.group(1))}"'
 
     lines = []
 
@@ -258,13 +275,7 @@ def rewrite_manifest(request, manifest, source_url, source=None):
                 URI_ATTRIBUTE.sub(rewrite_attribute, line)
             )
         elif line.strip():
-            lines.append(
-                proxied_url(
-                    request,
-                    urljoin(source_url, line.strip()),
-                    source
-                )
-            )
+            lines.append(map_url(line.strip()))
         else:
             lines.append(line)
 
@@ -715,12 +726,22 @@ async def stream(request):
 
         manifest_source = "rai" if channel in CHANNELS else None
 
+        # ?direct=1 (solo Rai): manifest con URL assoluti verso
+        # Akamai, segmenti scaricati dal player senza passare dal
+        # proxy. Richiede che il player usi lo User-Agent rainet
+        # (vedi #EXTVLCOPT nella playlist-direct).
+        direct = (
+            request.query.get("direct") == "1"
+            and channel in CHANNELS
+        )
+
         return web.Response(
             text=rewrite_manifest(
                 request,
                 body,
                 str(response.url),
-                source=manifest_source
+                source=manifest_source,
+                direct=direct
             ),
             content_type="application/vnd.apple.mpegurl",
             headers={
@@ -823,7 +844,7 @@ async def proxy_fetch(request):
         response.release()
 
 
-async def playlist(request):
+async def playlist(request, direct=False):
     lines = ['#EXTM3U url-tvg="https://raw.githubusercontent.com/ciux23/rakuten-it-epg/master/epg_finale.xml"']
 
     base = public_base(request)
@@ -917,7 +938,17 @@ async def playlist(request):
         # reale della richiesta e bypassiamo il blocco.
         # ======================================================
         if channel_type == "rai":
-            lines.append(f"{base}/stream/{slug}")
+            if direct:
+                # Playlist direct (player che rispettano EXTVLCOPT,
+                # es. IPTVnator/VLC): il player si presenta come
+                # rainet e scarica i segmenti Rai direttamente da
+                # Akamai, senza farli passare dal proxy.
+                lines.append(
+                    f"#EXTVLCOPT:http-user-agent={RAI_USER_AGENT}"
+                )
+                lines.append(f"{base}/stream/{slug}?direct=1")
+            else:
+                lines.append(f"{base}/stream/{slug}")
 
         # ======================================================
         # SKY / DINAMICI  ->  SEMPRE via proxy /stream/{slug}
@@ -953,6 +984,17 @@ async def playlist(request):
     )
 
 
+async def playlist_direct(request):
+    """
+    Playlist per player che rispettano #EXTVLCOPT (IPTVnator, VLC):
+    i canali Rai scaricano i segmenti direttamente dal CDN Rai
+    invece che attraverso il proxy. Il resto è identico alla
+    playlist normale, che resta quella da usare su player che
+    ignorano EXTVLCOPT (es. SS IPTV su TV).
+    """
+    return await playlist(request, direct=True)
+
+
 async def health(request):
     return web.Response(
         text="ok\n"
@@ -985,6 +1027,11 @@ app.router.add_get(
 app.router.add_get(
     "/playlist.m3u",
     playlist
+)
+
+app.router.add_get(
+    "/playlist-direct.m3u",
+    playlist_direct
 )
 
 app.router.add_get(
