@@ -502,7 +502,11 @@ async def get_dynamic_stream(request, channel):
         # --------------------------------------------------
 
         api_url = (
-            "https://apid.sky.it/vdp/v1/getLivestream"
+            # apid.sky.it dismesso da Sky ("apid is
+            # decomissioning", verificato il 2026-12-28): il
+            # player ufficiale usa video.sky.it/api/v1, stessa
+            # risposta con streaming_url.
+            "https://video.sky.it/api/v1/getLivestream"
             f"?id={asset_id}&isMobile=false"
         )
 
@@ -736,13 +740,12 @@ async def stream(request):
 
         manifest_source = "rai" if channel in CHANNELS else None
 
-        # ?direct=1 (solo Rai): manifest con URL assoluti verso
-        # Akamai, segmenti scaricati dal player senza passare dal
-        # proxy. Richiede che il player usi lo User-Agent rainet
-        # (vedi #EXTVLCOPT nella playlist-direct).
+        # ?direct=1 (canali dinamici Sky): manifest con URL
+        # assoluti verso il CDN, segmenti scaricati dal player
+        # senza passare dal proxy.
         direct = (
             request.query.get("direct") == "1"
-            and channel in CHANNELS
+            and channel in DYNAMIC_CHANNELS
         )
 
         return web.Response(
@@ -974,7 +977,13 @@ async def playlist(request, direct=False):
         # SKY / DINAMICI  ->  SEMPRE via proxy /stream/{slug}
         # ======================================================
         elif channel_type == "dynamic":
-            lines.append(f"{base}/stream/{slug}")
+            if direct:
+                lines.append(
+                    f"#EXTVLCOPT:http-user-agent={DEFAULT_USER_AGENT}"
+                )
+                lines.append(f"{base}/stream/{slug}?direct=1")
+            else:
+                lines.append(f"{base}/stream/{slug}")
 
         # ======================================================
         # DIRETTI (Mediaset, Aurora, MSVDN, Pluto, Rakuten, ecc.)
