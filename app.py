@@ -660,7 +660,12 @@ async def stream(request):
                 request,
                 body,
                 final_url,
-                source=None
+                source=None,
+                # ?direct=1: URL assoluti, segmenti scaricati dal
+                # player diretto dal CDN Rakuten/Xumo. Verificato
+                # il 2026-12-28: non legati all'IP che crea la
+                # sessione, a differenza dei Rai netrw.
+                direct=request.query.get("direct") == "1"
             ),
             content_type="application/vnd.apple.mpegurl",
             headers={
@@ -692,7 +697,12 @@ async def stream(request):
                 request,
                 body,
                 final_url,
-                source=None
+                source=None,
+                # ?direct=1: URL assoluti, segmenti scaricati dal
+                # player diretto dal CDN Rakuten/Xumo. Verificato
+                # il 2026-12-28: non legati all'IP che crea la
+                # sessione, a differenza dei Rai netrw.
+                direct=request.query.get("direct") == "1"
             ),
             content_type="application/vnd.apple.mpegurl",
             headers={
@@ -978,7 +988,13 @@ async def playlist(request, direct=False):
         # rigenerato ad ogni richiesta, non può essere statico
         # ======================================================
         elif channel_type == "rakuten_stitched":
-            lines.append(f"{base}/stream/{slug}")
+            if direct:
+                lines.append(
+                    f"#EXTVLCOPT:http-user-agent={DEFAULT_USER_AGENT}"
+                )
+                lines.append(f"{base}/stream/{slug}?direct=1")
+            else:
+                lines.append(f"{base}/stream/{slug}")
 
         # ======================================================
         # RAKUTEN AVOD (Serie Crime, ecc.)  ->  SEMPRE via proxy
@@ -986,7 +1002,16 @@ async def playlist(request, direct=False):
         # richiesta (streaming_id), non può essere statico
         # ======================================================
         elif channel_type == "rakuten_avod":
-            lines.append(f"{base}/stream/{slug}")
+            if direct:
+                # Il proxy crea la sessione AVOD (POST), ma il
+                # manifest restituito ha URL assoluti: i segmenti
+                # li scarica il player diretto dal CDN Rakuten.
+                lines.append(
+                    f"#EXTVLCOPT:http-user-agent={DEFAULT_USER_AGENT}"
+                )
+                lines.append(f"{base}/stream/{slug}?direct=1")
+            else:
+                lines.append(f"{base}/stream/{slug}")
 
     return web.Response(
         text="\n".join(lines) + "\n",
