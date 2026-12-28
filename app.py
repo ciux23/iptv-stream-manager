@@ -940,13 +940,23 @@ async def playlist(request, direct=False):
         if channel_type == "rai":
             if direct:
                 # Playlist direct (player che rispettano EXTVLCOPT,
-                # es. IPTVnator/VLC): il player si presenta come
-                # rainet e scarica i segmenti Rai direttamente da
-                # Akamai, senza farli passare dal proxy.
+                # es. IPTVnator/VLC): l'URL è il relinker Rai stesso.
+                # Deve risolverlo il player, dal suo IP: il token
+                # netrw/Akamai è legato all'IP che chiama il
+                # relinker, quindi se lo risolve il proxy i segmenti
+                # danno 403 da qualsiasi altro IP (verificato il
+                # 2026-12-28). Con UA rainet via EXTVLCOPT il player
+                # segue il redirect e scarica i segmenti diretto,
+                # senza farli passare dal proxy.
                 lines.append(
                     f"#EXTVLCOPT:http-user-agent={RAI_USER_AGENT}"
                 )
-                lines.append(f"{base}/stream/{slug}?direct=1")
+                lines.append(
+                    "https://mediapolis.rai.it/relinker/"
+                    "relinkerServlet.htm"
+                    f"?cont={info['content_id']}&output=7"
+                    f"&forceUserAgent={RAI_USER_AGENT}"
+                )
             else:
                 lines.append(f"{base}/stream/{slug}")
 
