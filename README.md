@@ -20,7 +20,6 @@ The project provides a ready-to-use configuration with selected channels, metada
   - group information
 - Docker Compose deployment
 - Health monitoring endpoint
-- Telegram notifications on service failures
 
 ## Quick Start
 
@@ -39,15 +38,7 @@ git clone https://github.com/ciux23/iptv-stream-manager.git
 cd iptv-stream-manager
 ```
 
-4. Configure secrets (optional, required for Telegram alerts):
-
-```bash
-cp secrets.example.yaml secrets.yaml
-```
-
-Edit `secrets.yaml` with your Telegram bot information.
-
-5. Start the service:
+4. Start the service:
 
 ```bash
 docker compose up -d
@@ -64,29 +55,6 @@ docker compose -f compose.dev.yaml up -d --build
 ```
 
 `compose.dev.yaml` builds the image locally using the included `Dockerfile`.
-
-## Telegram Notifications
-
-Telegram alerts are sent when the failure threshold is reached.
-
-Create a bot using Telegram:
-
-- Open `@BotFather`
-- Create a new bot with `/newbot`
-- Copy the generated bot token
-
-The `chat_id` can be obtained by sending a message to your bot and checking Telegram updates.
-
-Example `secrets.yaml`:
-
-```yaml
-telegram:
-  bot_token: "YOUR_BOT_TOKEN"
-  chat_id: "YOUR_CHAT_ID"
-```
-
-`secrets.yaml` contains private data and must not be uploaded to GitHub.
-Use `secrets.example.yaml` as the template.
 
 ## Usage
 
@@ -112,17 +80,9 @@ http://YOUR_SERVER_IP:8090/health
 
 Example response:
 
-```json
-{
-  "status": "ok",
-  "channels": 81,
-  "config_loaded": true,
-  "failures": 0,
-  "threshold": 3
-}
+```text
+ok
 ```
-
-When the failure threshold is reached, the status becomes `critical` and a Telegram notification is sent.
 
 ## Configuration
 
@@ -150,7 +110,7 @@ iptv-stream-manager/
 ├── compose.yaml
 ├── compose.dev.yaml
 ├── config.yaml
-├── secrets.example.yaml
+├── start.sh
 ├── LICENSE
 └── README.md
 ```

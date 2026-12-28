@@ -10,4 +10,3 @@ services:
     volumes:
       - ./app.py:/app/app.py:ro
       - ./config.yaml:/app/config.yaml:ro
-      - ./secrets.yaml:/app/secrets.yaml:ro
