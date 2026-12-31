@@ -4,6 +4,9 @@ import json
 import re
 import time
 import yaml
+import xml.etree.ElementTree as ET
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from urllib.parse import urljoin, urlparse
 
 from aiohttp import ClientSession, ClientTimeout, web
@@ -1039,6 +1042,113 @@ async def playlist_direct(request):
     return await playlist(request, direct=True)
 
 
+EPG_URL = (
+    "https://raw.githubusercontent.com/ciux23/rakuten-it-epg"
+    "/master/epg_finale.xml"
+)
+EPG_CACHE = {"fetched_at": 0, "data": {}}
+EPG_CACHE_TTL = 1800
+
+
+def ordered_channels():
+    """Slug in ordine playlist (channel_order, poi il resto)."""
+    slugs, seen = [], set()
+    groups = [
+        [s for s in CHANNEL_ORDER
+         if s in CHANNELS or s in DYNAMIC_CHANNELS
+         or s in DIRECT_CHANNELS],
+        list(CHANNELS), list(DYNAMIC_CHANNELS),
+        list(DIRECT_CHANNELS), list(RAKUTEN_STITCHED_CHANNELS),
+        list(RAKUTEN_AVOD_CHANNELS),
+    ]
+    for group in groups:
+        for slug in group:
+            if slug not in seen:
+                slugs.append(slug)
+                seen.add(slug)
+    return slugs
+
+
+def channel_info(slug):
+    for table, kind in [
+        (CHANNELS, "rai"), (DYNAMIC_CHANNELS, "dynamic"),
+        (DIRECT_CHANNELS, "direct"),
+        (RAKUTEN_STITCHED_CHANNELS, "rakuten_stitched"),
+        (RAKUTEN_AVOD_CHANNELS, "rakuten_avod"),
+    ]:
+        if slug in table:
+            return table[slug], kind
+    return None, None
+
+
+async def api_channels(request):
+    """Lista canali JSON per l'app webOS: niente parsing M3U in TV,
+    la lista si aggiorna da sola quando cambia il config su omv."""
+    base = public_base(request)
+    channels = []
+    for idx, slug in enumerate(ordered_channels(), start=1):
+        info, kind = channel_info(slug)
+        if info is None:
+            continue
+        meta = info.get("meta", {})
+        channels.append({
+            "num": idx,
+            "slug": slug,
+            "name": info["name"],
+            "type": kind,
+            "tvg_id": meta.get("tvg_id", ""),
+            "logo": meta.get("logo", ""),
+            "group": meta.get("group", "Italia"),
+            # Sempre via proxy: in locale i segmenti fanno
+            # internet -> omv -> TV una volta sola, e hls.js
+            # gestisce audio separato e sessioni Rakuten/Sky.
+            "url": f"{base}/stream/{slug}",
+        })
+    return web.json_response({"channels": channels})
+
+
+async def api_epg(request):
+    """Programma in onda e successivo per tvg_id, dal repo
+    rakuten-it-epg, con cache di 30 minuti. Gli orari nel file
+    sono ora locale italiana ma etichettati +0200 anche in
+    inverno (verificato il 2026-12-31 su Rai 1): si interpreta
+    l'ora di parete come Europe/Rome, ignorando l'offset."""
+    now = time.time()
+    if now - EPG_CACHE["fetched_at"] > EPG_CACHE_TTL:
+        try:
+            async with request.app["session"].get(EPG_URL) as resp:
+                body = await resp.read()
+            root = ET.fromstring(body)
+            rome = ZoneInfo("Europe/Rome")
+            programmes = {}
+            for prog in root.iter("programme"):
+                try:
+                    start = datetime.strptime(
+                        prog.get("start")[:14], "%Y%m%d%H%M%S"
+                    ).replace(tzinfo=rome).timestamp()
+                    stop = datetime.strptime(
+                        prog.get("stop")[:14], "%Y%m%d%H%M%S"
+                    ).replace(tzinfo=rome).timestamp()
+                except (TypeError, ValueError):
+                    continue
+                if stop < now - 3600 or start > now + 86400:
+                    continue
+                programmes.setdefault(
+                    prog.get("channel"), []
+                ).append({
+                    "start": int(start * 1000),
+                    "stop": int(stop * 1000),
+                    "title": prog.findtext("title") or "",
+                })
+            for items in programmes.values():
+                items.sort(key=lambda p: p["start"])
+            EPG_CACHE["data"] = programmes
+            EPG_CACHE["fetched_at"] = now
+        except Exception as e:
+            print(f"EPG non aggiornata: {e}")
+    return web.json_response({"epg": EPG_CACHE["data"]})
+
+
 async def health(request):
     return web.Response(
         text="ok\n"
@@ -1081,6 +1191,16 @@ app.on_cleanup.append(cleanup)
 app.router.add_get(
     "/health",
     health
+)
+
+app.router.add_get(
+    "/api/channels.json",
+    api_channels
+)
+
+app.router.add_get(
+    "/api/epg.json",
+    api_epg
 )
 
 app.router.add_get(
