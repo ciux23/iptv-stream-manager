@@ -817,15 +817,18 @@ async def proxy_fetch(request):
             "application/octet-stream"
         )
 
-        if (
-            "mpegurl" in content_type.lower()
-            or response.url.path.endswith(".m3u8")
-        ):
+        body = await response.read()
+
+        # Pluto Serie Sci-Fi serve i segmenti .ts con Content-Type
+        # mpegurl: fidarsi dell'header faceva decodificare binario
+        # come testo (500). Decide il contenuto: manifest solo se
+        # inizia davvero con #EXTM3U.
+        if body.lstrip().startswith(b"#EXTM3U"):
 
             return web.Response(
                 text=rewrite_manifest(
                     request,
-                    await response.text(),
+                    body.decode("utf-8", "replace"),
                     str(response.url),
                     source=source
                 ),
@@ -836,8 +839,6 @@ async def proxy_fetch(request):
                     "Cache-Control": "no-store"
                 },
             )
-
-        body = await response.read()
 
         out_headers = {
             "Content-Type": content_type,
