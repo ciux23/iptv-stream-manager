@@ -1058,7 +1058,22 @@ async def cleanup(app):
     await app["session"].close()
 
 
-app = web.Application()
+@web.middleware
+async def cors_middleware(request, handler):
+    # L'app webOS (origine file://) carica manifest e segmenti via
+    # XHR con hls.js: senza CORS il browser della TV li blocca.
+    # Il proxy e' raggiungibile solo da LAN/Tailscale.
+    if request.method == "OPTIONS":
+        response = web.Response()
+    else:
+        response = await handler(request)
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "*"
+    return response
+
+
+app = web.Application(middlewares=[cors_middleware])
 
 app.on_startup.append(startup)
 app.on_cleanup.append(cleanup)
