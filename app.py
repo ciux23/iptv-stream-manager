@@ -88,7 +88,7 @@ def load_config(file_path="/app/config.yaml"):
         ALLOWED_HOST_SUFFIXES = config.get(
             "network_config", {}
         ).get("allowed_host_suffixes", [])
-        # Host dei canali Pluto: jmp2.uk risolve in stitcher Pluto.
+        # Host dei canali Pluto: jmp2.uk risolve nello stitcher Pluto.
         # Nel config di produzione su omv mancano (il bind mount non
         # si aggiorna col pull), quindi stanno nel codice.
         for suffix in ("jmp2.uk", ".pluto.tv"):
