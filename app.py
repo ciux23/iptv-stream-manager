@@ -88,6 +88,12 @@ def load_config(file_path="/app/config.yaml"):
         ALLOWED_HOST_SUFFIXES = config.get(
             "network_config", {}
         ).get("allowed_host_suffixes", [])
+        # Host dei canali Pluto: jmp2.uk risolve in stitcher Pluto.
+        # Nel config di produzione su omv mancano (il bind mount non
+        # si aggiorna col pull), quindi stanno nel codice.
+        for suffix in ("jmp2.uk", ".pluto.tv"):
+            if suffix not in ALLOWED_HOST_SUFFIXES:
+                ALLOWED_HOST_SUFFIXES.append(suffix)
 
         # Ordine canali e URL pubblico
         CHANNEL_ORDER = config.get("channel_order", [])
@@ -1097,7 +1103,7 @@ async def api_channels(request):
             "name": info["name"],
             "type": kind,
             "tvg_id": meta.get("tvg_id", ""),
-            "logo": meta.get("logo", ""),
+            "logo": f"{base}/logo/{slug}" if meta.get("logo") else "",
             "group": meta.get("group", "Italia"),
             # Sempre via proxy: in locale i segmenti fanno
             # internet -> omv -> TV una volta sola, e hls.js
@@ -1147,6 +1153,33 @@ async def api_epg(request):
         except Exception as e:
             print(f"EPG non aggiornata: {e}")
     return web.json_response({"epg": EPG_CACHE["data"]})
+
+
+LOGO_CACHE = {}
+
+
+async def logo(request):
+    """Logo canale servito da omv: la TV (Chromium 53) non carica
+    i loghi remoti su imgur/wikimedia, in locale li prende."""
+    slug = request.match_info["slug"]
+    if slug in LOGO_CACHE:
+        body, content_type = LOGO_CACHE[slug]
+        return web.Response(body=body, content_type=content_type)
+    info, _kind = channel_info(slug)
+    url = (info or {}).get("meta", {}).get("logo", "")
+    if not url:
+        raise web.HTTPNotFound(text="Nessun logo")
+    try:
+        async with request.app["session"].get(url) as resp:
+            resp.raise_for_status()
+            body = await resp.read()
+            content_type = resp.headers.get(
+                "Content-Type", "image/png"
+            ).split(";")[0]
+    except Exception as e:
+        raise web.HTTPBadGateway(text=f"Logo non disponibile: {e}")
+    LOGO_CACHE[slug] = (body, content_type)
+    return web.Response(body=body, content_type=content_type)
 
 
 async def health(request):
@@ -1201,6 +1234,11 @@ app.router.add_get(
 app.router.add_get(
     "/api/epg.json",
     api_epg
+)
+
+app.router.add_get(
+    "/logo/{slug}",
+    logo
 )
 
 app.router.add_get(
